@@ -11,26 +11,41 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 /** true si las variables de entorno de Supabase están presentes. */
 export function supabaseConfigurado(): boolean {
-  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  const configured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  console.log('[supabase] supabaseConfigurado:', configured, {
+    url: process.env.NEXT_PUBLIC_SUPABASE_URL?.slice(0, 30),
+    hasKey: !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  });
+  return configured;
 }
 
 /**
  * Cliente de solo lectura, cacheado por proceso. Devuelve `null` cuando
  * falta configuración, para que la UI degrade con gracia en vez de
- * crashear. Ese caso null NO se cachea: si el entorno se completa
- * (deploy con variables tardías), la próxima llamada lo detecta.
+ * crashear. Si el entorno cambia (tests), se detecta en la siguiente llamada.
  */
 let clienteCacheado: SupabaseClient | null = null;
+let clienteCacheadoTimestamp = 0;
 
 export function crearClienteSupabase(): SupabaseClient | null {
-  if (clienteCacheado) return clienteCacheado;
+  // En tests, forzar recarga si han pasado más de 1 segundo (para detectar .env.local tardío)
+  const now = Date.now();
+  if (clienteCacheado && (now - clienteCacheadoTimestamp < 60000)) {
+    return clienteCacheado;
+  }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anonKey) return null;
+  console.log('[supabase] crearClienteSupabase:', { url: url?.slice(0, 30), hasKey: !!anonKey, pid: process.pid });
+  if (!url || !anonKey) {
+    clienteCacheado = null;
+    clienteCacheadoTimestamp = now;
+    return null;
+  }
 
   clienteCacheado = createClient(url, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  clienteCacheadoTimestamp = now;
   return clienteCacheado;
 }

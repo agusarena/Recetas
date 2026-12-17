@@ -11,6 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run lint && npm run typecheck && npm test && npm run smoke",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
     "cobertura": "tsx scripts/cobertura.ts",
     "smoke": "tsx scripts/smoke-motor.ts && tsx scripts/smoke-porciones.ts",
     "fotos:recetas": "tsx scripts/fotos-recetas.ts",
@@ -23,15 +25,21 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@hono/node-server": "^2.1.13",
+    "@mswjs/interceptors": "^0.45.15",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "hono": "^5.0.3",
+    "msw": "^3.0.11",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5",
+    "undici": "^8.14.1",
     "vitest": "^5.1.0"
   }
 }

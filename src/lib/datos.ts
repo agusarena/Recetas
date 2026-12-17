@@ -16,6 +16,10 @@
  * IMPORTANTE: las funciones `use cache` NUNCA lanzan. Next 16 no permite
  * capturar errores de una función cacheada en el componente; devuelven un
  * `Estado<T>` tipado que la UI interpreta.
+ *
+ * MODO TEST: Si `process.env.E2E_TEST_MOCK === '1'`, usa funciones
+ * de mock sin cache (definidas en datos-mock.ts) para evitar problemas
+ * de cacheo entre runs de tests.
  */
 import { cacheLife } from "next/cache";
 import { crearClienteSupabase } from "@/lib/supabase";
@@ -31,6 +35,13 @@ import type {
   ResumenReceta,
   Unidad,
 } from "@/types";
+
+// Importar funciones mock (solo se ejecutan en modo test)
+import {
+  obtenerCatalogoMock,
+  obtenerIngredientesMock,
+  obtenerRecetaMock,
+} from "./datos-mock";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Estado del pedido (nunca lanza)
@@ -178,15 +189,22 @@ function normalizarRecetaIngrediente(fila: any): RecetaIngredienteConDetalle {
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Consultas cacheadas
+// Helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+function isTestMockMode(): boolean {
+  return process.env.E2E_TEST_MOCK === '1';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Funciones internas CON cache (solo producción)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Catálogo completo de recetas con sus ingredientes resueltos.
- * Es el insumo del motor de búsqueda: con cientos de recetas sigue siendo
- * una sola consulta cacheada (sin N+1).
+ * Catálogo completo - versión cacheada para producción.
+ * "use cache" DEBE ser la primera línea.
  */
-export async function obtenerCatalogo(): Promise<Estado<RecetaConIngredientes[]>> {
+async function obtenerCatalogoCached(): Promise<Estado<RecetaConIngredientes[]>> {
   "use cache";
   cacheLife("hours");
 
@@ -211,8 +229,10 @@ export async function obtenerCatalogo(): Promise<Estado<RecetaConIngredientes[]>
   return { ok: true, datos: [...recetas.values()] };
 }
 
-/** Lista de ingredientes para el autocompletado de la pantalla de inicio. */
-export async function obtenerIngredientes(): Promise<Estado<Ingrediente[]>> {
+/**
+ * Lista de ingredientes - versión cacheada para producción.
+ */
+async function obtenerIngredientesCached(): Promise<Estado<Ingrediente[]>> {
   "use cache";
   cacheLife("hours");
 
@@ -228,17 +248,10 @@ export async function obtenerIngredientes(): Promise<Estado<Ingrediente[]>> {
   return { ok: true, datos: (data ?? []).map(normalizarIngrediente) };
 }
 
-/** Predicado para filas de la relación con ingrediente resuelto. */
-function filaConIngrediente(fila: unknown): boolean {
-  return Boolean((fila as { ingrediente?: { id?: unknown } }).ingrediente?.id);
-}
-
 /**
- * Una receta por ID, para el Modo Cocina. IDs con formato inválido se
- * resuelven acá (datos: null → la UI muestra 404) en vez de llegar a
- * Postgres y provocar un error de sintaxis uuid.
+ * Una receta por ID - versión cacheada para producción.
  */
-export async function obtenerReceta(id: string): Promise<Estado<RecetaConIngredientes | null>> {
+async function obtenerRecetaCached(id: string): Promise<Estado<RecetaConIngredientes | null>> {
   "use cache";
   cacheLife("hours");
 
@@ -263,6 +276,47 @@ export async function obtenerReceta(id: string): Promise<Estado<RecetaConIngredi
       ingredientes: data.filter(filaConIngrediente).map(normalizarRecetaIngrediente),
     },
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Funciones públicas (delegates a cacheadas o mock según entorno)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Catálogo completo de recetas con sus ingredientes resueltos.
+ * Es el insumo del motor de búsqueda: con cientos de recetas sigue siendo
+ * una sola consulta cacheada (sin N+1).
+ */
+export async function obtenerCatalogo(): Promise<Estado<RecetaConIngredientes[]>> {
+  if (isTestMockMode()) {
+    return obtenerCatalogoMock();
+  }
+  return obtenerCatalogoCached();
+}
+
+/** Lista de ingredientes para el autocompletado de la pantalla de inicio. */
+export async function obtenerIngredientes(): Promise<Estado<Ingrediente[]>> {
+  if (isTestMockMode()) {
+    return obtenerIngredientesMock();
+  }
+  return obtenerIngredientesCached();
+}
+
+/** Predicado para filas de la relación con ingrediente resuelto. */
+function filaConIngrediente(fila: unknown): boolean {
+  return Boolean((fila as { ingrediente?: { id?: unknown } }).ingrediente?.id);
+}
+
+/**
+ * Una receta por ID, para el Modo Cocina. IDs con formato inválido se
+ * resuelven acá (datos: null → la UI muestra 404) en vez de llegar a
+ * Postgres y provocar un error de sintaxis uuid.
+ */
+export async function obtenerReceta(id: string): Promise<Estado<RecetaConIngredientes | null>> {
+  if (isTestMockMode()) {
+    return obtenerRecetaMock(id);
+  }
+  return obtenerRecetaCached(id);
 }
 
 /** Proyección liviana para listados (favoritos): sin pasos ni ingredientes. */
